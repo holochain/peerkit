@@ -89,4 +89,20 @@ export interface IAuthoredDataSyncStore {
    * (historical segment)
    */
   getByAuthorBefore(author: AgentId, before: number): StoredBlob[];
+
+  /**
+   * All authors' blobs with `authoredAt >= since`, ascending by `authoredAt`.
+   *
+   * The author-agnostic counterpart of {@link getByAuthorSince}, for
+   * distribution algorithms that share everything authored in a time window
+   * rather than per-author segments.
+   */
+  getSince(since: number): StoredBlob[];
+
+  /**
+   * All authors' blobs with `authoredAt < before`, ascending by `authoredAt`.
+   *
+   * The author-agnostic counterpart of {@link getByAuthorBefore}.
+   */
+  getBefore(before: number): StoredBlob[];
 }
