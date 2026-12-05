@@ -25,6 +25,7 @@
     "packages/api",
     "packages/agent-store",
     "packages/data-store",
+    "packages/data-store-sqlite",
     "packages/metrics",
     "packages/transport-libp2p-core",
     "packages/transport-libp2p-nodejs",

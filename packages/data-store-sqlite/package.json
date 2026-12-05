@@ -1,0 +1,48 @@
+{
+  "name": "@peerkit/data-store-sqlite",
+  "version": "0.1.0-alpha.16",
+  "description": "SQLite-backed data store for the peerkit framework",
+  "author": "Holochain Dev Team <devcore@holochain.org>",
+  "keywords": [
+    "peerkit",
+    "p2p",
+    "data",
+    "sync",
+    "data store",
+    "sqlite"
+  ],
+  "license": "CAL-1.0",
+  "files": [
+    "dist"
+  ],
+  "bugs": {
+    "url": "https://github.com/holochain/peerkit/issues"
+  },
+  "homepage": "https://github.com/holochain/peerkit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/holochain/peerkit.git"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest --run"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@peerkit/api": "^0.1.0-alpha.16",
+    "@peerkit/data-store": "^0.1.0-alpha.16"
+  }
+}

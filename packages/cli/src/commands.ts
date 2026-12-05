@@ -1,6 +1,6 @@
 import type { AgentId } from "@peerkit/api";
 import type { AuthoredDataSync } from "@peerkit/authored-data-pull";
-import { MemoryBlobStore } from "@peerkit/data-store";
+import type { IAuthoredDataSyncStore } from "@peerkit/api/authored-data";
 import type { NodeSession } from "@peerkit/peer-session";
 import type * as readline from "node:readline";
 
@@ -8,7 +8,7 @@ export function runNodeCommands(
   rl: readline.Interface,
   session: NodeSession,
   dataSync: AuthoredDataSync,
-  blobStore: MemoryBlobStore,
+  blobStore: IAuthoredDataSyncStore,
   shutdown: () => Promise<void>,
 ): void {
   // ---- REPL ---------------------------------------------------------------
