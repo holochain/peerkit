@@ -7,14 +7,15 @@ import {
 import { startNode } from "@peerkit/peer-session";
 import { defaultNodeListenAddrs } from "@peerkit/transport-libp2p-nodejs";
 import type { Command } from "commander";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, mkdirSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import * as readline from "node:readline";
 import { runNodeCommands } from "./commands.js";
 import { logLevel } from "./logging.js";
 import { FileAgentKeyStore } from "@peerkit/peerkit/node";
-import { MemoryBlobStore } from "@peerkit/data-store";
+import { SqliteBlobStore } from "@peerkit/data-store-sqlite";
+import { NodeSqliteDriver } from "@peerkit/data-store-sqlite/node";
 
 export function addNodeCommand(program: Command): void {
   program
@@ -25,6 +26,10 @@ export function addNodeCommand(program: Command): void {
     .option(
       "--listen <addrs>",
       "Comma-separated listen addresses (overrides transport defaults).",
+    )
+    .option(
+      "--data <path>",
+      "Path to the authored-data database file (defaults to the platform data dir).",
     )
     .option(
       "--epoch <ms>",
@@ -44,6 +49,7 @@ export function addNodeCommand(program: Command): void {
         opts: {
           listen?: string;
           identity?: string;
+          data?: string;
           epoch?: string;
           autoSync?: boolean;
           pullInterval?: string;
@@ -121,7 +127,15 @@ export function addNodeCommand(program: Command): void {
           }
         }
 
-        const blobStore = new MemoryBlobStore();
+        // Authored data is persisted to SQLite so it survives restarts.
+        // Precedence: --data flag, then $PEERKIT_DATA, then the platform data
+        // dir. The parent directory is created if missing.
+        const dataPath =
+          opts.data ??
+          process.env["PEERKIT_DATA"] ??
+          join(defaultDataDir(), "peerkit", "data.sqlite");
+        mkdirSync(dirname(dataPath), { recursive: true });
+        const blobStore = new SqliteBlobStore(new NodeSqliteDriver(dataPath));
         const dataSync = new AuthoredDataSync(
           blobStore,
           new FullReplicationPolicy(),
@@ -187,12 +201,15 @@ export function addNodeCommand(program: Command): void {
           rl.close();
           stderrStream.end();
           await session.shutdown();
+          // Checkpoint the write-ahead log and release the database file.
+          blobStore.close();
           process.exit(0);
         }
 
         // Startup output
         console.log();
         console.log(`Node session started with agent ID ${session.myAgentId}`);
+        console.log(`Data store at ${dataPath}`);
         console.log(`Epoch window ${dataSync.epochDuration} ms`);
         console.log(
           `Auto-sync ${

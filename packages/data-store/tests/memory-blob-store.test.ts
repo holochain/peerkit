@@ -170,3 +170,28 @@ test("onAuthored unsubscribe stops further notifications", () => {
 
   expect(authored).toHaveLength(1);
 });
+
+test("getSince and getBefore span all authors, ascending by authoredAt", () => {
+  try {
+    vi.useFakeTimers();
+    const store = new MemoryBlobStore();
+    vi.setSystemTime(1);
+    store.store(blob("a1"), "agent-a");
+    vi.setSystemTime(2);
+    store.store(blob("b2"), "agent-b");
+    vi.setSystemTime(3);
+    store.store(blob("a3"), "agent-a");
+
+    expect(
+      store.getSince(2).map((b) => [b.author, b.authoredAt]),
+    ).toStrictEqual([
+      ["agent-b", 2],
+      ["agent-a", 3],
+    ]);
+    expect(
+      store.getBefore(2).map((b) => [b.author, b.authoredAt]),
+    ).toStrictEqual([["agent-a", 1]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -62,4 +62,4 @@
  * appears in the payload.
  */
 export { AuthoredDataSync } from "./authored-data-pull.js";
-export { FullReplicationPolicy } from "./distribution.js";
+export { FullReplicationPolicy } from "@peerkit/data-store";

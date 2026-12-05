@@ -9,7 +9,7 @@ import type {
 } from "@peerkit/api";
 import type { Blob, IAuthoredDataSyncStore } from "@peerkit/api/authored-data";
 import { BufferedStream } from "./buffered-stream.js";
-import { FullReplicationPolicy } from "./distribution.js";
+import { FullReplicationPolicy } from "@peerkit/data-store";
 import {
   decodePullMessage,
   encodePullMessage,

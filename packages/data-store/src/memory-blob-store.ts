@@ -6,17 +6,12 @@ import type {
   IAuthoredDataSyncStore,
   StoredBlob,
 } from "@peerkit/api/authored-data";
+import { FullReplicationPolicy } from "./full-replication-policy.js";
 
 const DEFAULT_MAX_BLOB_SIZE = 1024 * 1024 * 20; // 20 MiB
 
 function constructKey(hash: Hash, author: AgentId) {
   return `${author},${bytesToHex(hash)}`;
-}
-
-class FullReplicationPolicy implements IDataDistributionPolicy {
-  willStore(_peerId: AgentId, _blobHash: Hash): boolean {
-    return true;
-  }
 }
 
 export class MemoryBlobStore implements IAuthoredDataSyncStore {
@@ -151,6 +146,14 @@ export class MemoryBlobStore implements IAuthoredDataSyncStore {
     return this.collect(
       (entry) => entry.author === author && entry.authoredAt < before,
     );
+  }
+
+  getSince(since: number): StoredBlob[] {
+    return this.collect((entry) => entry.authoredAt >= since);
+  }
+
+  getBefore(before: number): StoredBlob[] {
+    return this.collect((entry) => entry.authoredAt < before);
   }
 
   private collect(
