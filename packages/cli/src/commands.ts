@@ -372,13 +372,32 @@ export function runNodeCommands(
 
   // ---- store/peer helpers -------------------------------------------------
 
-  // All authors this node may hold data for: itself plus every peer it has an
-  // alias for. `since: 0` returns every blob the store holds for that author.
+  // Every author the store holds blobs for. Persisted data outlives peer
+  // discovery, so this is the authoritative membership for display purposes.
+  function persistedAuthorIds(): AgentId[] {
+    const ids = new Set<AgentId>();
+    for (const entry of blobStore.getSince(0)) {
+      ids.add(entry.author);
+    }
+    return [...ids];
+  }
+
+  // All authors to display: itself, every peer it has an alias for, and every
+  // persisted author without a discovery record (labelled by agent ID).
+  // `since: 0` returns every blob the store holds for that author.
   function authorsByLabel() {
     const peers = session
       .listPeers()
       .map((p) => ({ label: p.alias, agentId: p.agentId }));
-    return [{ label: "me", agentId: session.myAgentId }, ...peers];
+    const discovered = new Set(peers.map((p) => p.agentId));
+    const persisted = persistedAuthorIds()
+      .filter((id) => id !== session.myAgentId && !discovered.has(id))
+      .map((id) => ({ label: shortAgent(id), agentId: id }));
+    return [
+      { label: "me", agentId: session.myAgentId },
+      ...peers,
+      ...persisted,
+    ];
   }
 
   function blobsOf(agentId: AgentId) {
@@ -386,18 +405,25 @@ export function runNodeCommands(
   }
 
   function totalPeerBlobs() {
-    return session
-      .listPeers()
-      .reduce((sum, p) => sum + blobsOf(p.agentId).length, 0);
+    return persistedAuthorIds()
+      .filter((agentId) => agentId !== session.myAgentId)
+      .reduce((sum, agentId) => sum + blobsOf(agentId).length, 0);
   }
 
-  // Resolve an author token: "me"/empty → self, an alias → that peer.
+  // Resolve an author token: "me"/empty → self, an alias → that peer, an agent
+  // ID → that author, whether discovered or only present in the store.
   function resolveAuthor(token: string | undefined) {
     if (token === undefined || token === "me") {
       return { label: "me", agentId: session.myAgentId };
     }
     const peer = session.listPeers().find((p) => p.alias === token);
-    return peer ? { label: peer.alias, agentId: peer.agentId } : undefined;
+    if (peer) {
+      return { label: peer.alias, agentId: peer.agentId };
+    }
+    if (persistedAuthorIds().includes(token)) {
+      return { label: shortAgent(token), agentId: token };
+    }
+    return undefined;
   }
 
   // Look up a discovered peer by alias, with full connection state. Returns the
