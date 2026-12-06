@@ -255,3 +255,19 @@ test("re-accepting a known blob after restart is a no-op", () => {
   expect(second.get(hash!, agentB)?.authoredAt).toBe(42);
   second.close();
 });
+
+test("reads survive an out-of-range authored_at written by another writer", () => {
+  const path = tempDbPath();
+  const driver = new NodeSqliteDriver(path);
+  const store = new SqliteBlobStore(driver);
+  const bytes = blob("weird");
+  driver.run(
+    "INSERT INTO blob (author, hash, blob, authored_at) VALUES (?, ?, ?, ?)",
+    [agentB, blake2s(bytes), bytes, 2n ** 62n],
+  );
+
+  expect(store.getSince(0)).toHaveLength(1);
+  expect(store.getByAuthorSince(agentB, 0)).toHaveLength(1);
+  expect(store.getLastKnownByAuthor(agentB)).toBeDefined();
+  store.close();
+});

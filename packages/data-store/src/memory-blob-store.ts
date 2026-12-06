@@ -6,6 +6,7 @@ import type {
   IAuthoredDataSyncStore,
   StoredBlob,
 } from "@peerkit/api/authored-data";
+import { isValidAuthoredAt } from "@peerkit/api/authored-data";
 import { FullReplicationPolicy } from "./full-replication-policy.js";
 
 const DEFAULT_MAX_BLOB_SIZE = 1024 * 1024 * 20; // 20 MiB
@@ -42,9 +43,11 @@ export class MemoryBlobStore implements IAuthoredDataSyncStore {
     }
     const hash = this.hash(blob);
     const authoredAt = this.nextAuthoredAt(author);
-    this.put(hash, blob, author, authoredAt);
+    // A duplicate blob keeps the timestamp it was first stored with, so
+    // subscribers are notified with the canonical, persisted value.
+    const canonicalAuthoredAt = this.put(hash, blob, author, authoredAt);
     for (const subscriber of this.authoredSubscribers) {
-      subscriber({ hash, blob, author, authoredAt });
+      subscriber({ hash, blob, author, authoredAt: canonicalAuthoredAt });
     }
     return hash;
   }
@@ -53,12 +56,16 @@ export class MemoryBlobStore implements IAuthoredDataSyncStore {
     if (blob.byteLength > this.maxBlobSize) {
       return null;
     }
+    if (!isValidAuthoredAt(authoredAt)) {
+      return null;
+    }
     const hash = this.hash(blob);
     if (!this.policy.willStore(author, hash)) {
       return null;
     }
     // Store the author's authoredAt as-is; never re-stamp locally.
     this.put(hash, blob, author, authoredAt);
+    this.advanceClock(author, authoredAt);
     return hash;
   }
 
@@ -86,26 +93,43 @@ export class MemoryBlobStore implements IAuthoredDataSyncStore {
     return authoredAt;
   }
 
+  /**
+   * Advance the cached authoring clock for `author` if it is already cached.
+   *
+   * A received blob can carry a timestamp beyond what this node assigned, and
+   * the next local blob must not land below it. Uncached authors are left
+   * alone: their clock seeds lazily from held data on first use.
+   */
+  private advanceClock(author: AgentId, authoredAt: number): void {
+    const current = this.lastAuthoredAt.get(author);
+    if (current !== undefined && authoredAt > current) {
+      this.lastAuthoredAt.set(author, authoredAt);
+    }
+  }
+
   private put(
     hash: Hash,
     blob: Blob,
     author: AgentId,
     authoredAt: number,
-  ): void {
+  ): number {
     const key = constructKey(hash, author);
     // Dedup by hash: hash → content is immutable, so a repeat put of the same
     // hash is a no-op. The author's authoredAt is stored as-is, never
     // re-stamped locally.
-    if (!this.entries.has(key)) {
-      // Store a copy of the hash and blob, to prevent modification
-      // of stored values.
-      this.entries.set(key, {
-        hash: hash.slice(),
-        blob: blob.slice(),
-        author,
-        authoredAt,
-      });
+    const existing = this.entries.get(key);
+    if (existing !== undefined) {
+      return existing.authoredAt;
     }
+    // Store a copy of the hash and blob, to prevent modification
+    // of stored values.
+    this.entries.set(key, {
+      hash: hash.slice(),
+      blob: blob.slice(),
+      author,
+      authoredAt,
+    });
+    return authoredAt;
   }
 
   get(hash: Hash, author: AgentId): StoredBlob | undefined {
@@ -126,8 +150,8 @@ export class MemoryBlobStore implements IAuthoredDataSyncStore {
       if (entry.author !== author) continue;
       if (latest === undefined || entry.authoredAt > latest.authoredAt) {
         latest = {
-          hash: entry.hash,
-          blob: entry.blob,
+          hash: entry.hash.slice(),
+          blob: entry.blob.slice(),
           author: entry.author,
           authoredAt: entry.authoredAt,
         };
@@ -167,7 +191,13 @@ export class MemoryBlobStore implements IAuthoredDataSyncStore {
     const results: StoredBlob[] = [];
     for (const entry of this.entries.values()) {
       if (predicate(entry)) {
-        results.push(entry);
+        // Copy the byte arrays so callers cannot modify stored values.
+        results.push({
+          hash: entry.hash.slice(),
+          blob: entry.blob.slice(),
+          author: entry.author,
+          authoredAt: entry.authoredAt,
+        });
       }
     }
     // Ordered ascending by authoredAt, as the query contract guarantees.
