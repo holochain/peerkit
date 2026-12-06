@@ -7,6 +7,18 @@ import type { Hash } from "../data-sync.js";
 export type Blob = Uint8Array;
 
 /**
+ * Whether `value` is a usable `authoredAt` timestamp.
+ *
+ * Timestamps are author-assigned and cross the network, so they are untrusted
+ * input: they must be non-negative integers within the safe-integer range, or
+ * they cannot be represented exactly (SQLite reads wider integers as bigint,
+ * which would break the `number` contract of {@link StoredBlob.authoredAt}).
+ */
+export function isValidAuthoredAt(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
  * Interface that describes what a stored blob must provide
  */
 export type StoredBlob = {
@@ -53,7 +65,8 @@ export interface IAuthoredDataSyncStore {
    * `willStore` applies.
    *
    * @returns the hash if stored, or `null` if not
-   * stored (the policy declined it, or it exceeds the maximum blob size)
+   * stored (the policy declined it, it exceeds the maximum blob size, or its
+   * `authoredAt` is not a valid timestamp)
    */
   accept(blob: Blob, author: AgentId, authoredAt: number): Hash | null;
 

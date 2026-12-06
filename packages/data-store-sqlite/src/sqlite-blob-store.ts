@@ -5,13 +5,18 @@ import type {
   IAuthoredDataSyncStore,
   StoredBlob,
 } from "@peerkit/api/authored-data";
+import { isValidAuthoredAt } from "@peerkit/api/authored-data";
 import { FullReplicationPolicy } from "@peerkit/data-store";
 import type { SqliteDriver } from "./driver.js";
 import { migrate } from "./schema.js";
 
 const DEFAULT_MAX_BLOB_SIZE = 1024 * 1024 * 20; // 20 MiB
 
-const COLUMNS = "author, hash, blob, authored_at";
+// `authored_at` is read as REAL: `node:sqlite` throws when an INTEGER column
+// holds a value outside the safe-integer range, and rows written by another
+// writer must not make queries fail. Valid timestamps are safe integers, which
+// REAL represents exactly.
+const COLUMNS = "author, hash, blob, CAST(authored_at AS REAL) AS authored_at";
 
 interface BlobRow {
   author: string;
@@ -83,9 +88,11 @@ export class SqliteBlobStore implements IAuthoredDataSyncStore {
     }
     const hash = this.hash(blob);
     const authoredAt = this.nextAuthoredAt(author);
-    this.put(hash, blob, author, authoredAt);
+    // A duplicate blob keeps the timestamp it was first stored with, so
+    // subscribers are notified with the canonical, persisted value.
+    const canonicalAuthoredAt = this.put(hash, blob, author, authoredAt);
     for (const subscriber of this.authoredSubscribers) {
-      subscriber({ hash, blob, author, authoredAt });
+      subscriber({ hash, blob, author, authoredAt: canonicalAuthoredAt });
     }
     return hash;
   }
@@ -94,12 +101,18 @@ export class SqliteBlobStore implements IAuthoredDataSyncStore {
     if (blob.byteLength > this.maxBlobSize) {
       return null;
     }
+    if (!isValidAuthoredAt(authoredAt)) {
+      return null;
+    }
     const hash = this.hash(blob);
     if (!this.policy.willStore(author, hash)) {
       return null;
     }
     // Store the author's authoredAt as-is; never re-stamp locally.
     this.put(hash, blob, author, authoredAt);
+    // A received blob can carry a timestamp past what this node assigned, so
+    // the cached clock moves on and the next local blob does not land below it.
+    this.advanceClock(author, authoredAt);
     return hash;
   }
 
@@ -186,12 +199,31 @@ export class SqliteBlobStore implements IAuthoredDataSyncStore {
     return authoredAt;
   }
 
+  /**
+   * Advance the cached clock for `author` if it is already cached. Uncached
+   * authors stay uncached; a later `store` seeds them from held data.
+   */
+  private advanceClock(author: AgentId, authoredAt: number): void {
+    const current = this.lastAuthoredAt.get(author);
+    if (current !== undefined && authoredAt > current) {
+      this.lastAuthoredAt.set(author, authoredAt);
+    }
+  }
+
+  /**
+   * Insert the blob unless `(author, hash)` is already held, and return the
+   * timestamp persisted for the entry.
+   *
+   * A duplicate keeps the timestamp it was first stored with, so callers can
+   * use the returned value as the canonical one (for `onAuthored` and thus
+   * push) instead of the freshly assigned, unpersisted timestamp.
+   */
   private put(
     hash: Hash,
     blob: Blob,
     author: AgentId,
     authoredAt: number,
-  ): void {
+  ): number {
     // Dedup by hash: hash → content is immutable, so a repeat put of the same
     // hash is a no-op. The author's authoredAt is stored as-is, never
     // re-stamped locally.
@@ -199,6 +231,19 @@ export class SqliteBlobStore implements IAuthoredDataSyncStore {
       "INSERT OR IGNORE INTO blob (author, hash, blob, authored_at) VALUES (?, ?, ?, ?)",
       [author, hash, blob, authoredAt],
     );
+    return this.persistedAuthoredAtForBlob(hash, author) ?? authoredAt;
+  }
+
+  private persistedAuthoredAtForBlob(
+    hash: Hash,
+    author: AgentId,
+  ): number | undefined {
+    const row = this.driver.all(
+      "SELECT CAST(authored_at AS REAL) AS authored_at FROM blob WHERE author = ? AND hash = ?",
+      [author, hash],
+    )[0];
+    const value = row?.["authored_at"];
+    return typeof value === "number" ? value : undefined;
   }
 
   private select(sql: string, params: (string | number)[]): StoredBlob[] {
