@@ -14,8 +14,6 @@ import * as readline from "node:readline";
 import { runNodeCommands } from "./commands.js";
 import { logLevel } from "./logging.js";
 import { FileAgentKeyStore } from "@peerkit/peerkit/node";
-import { SqliteBlobStore } from "@peerkit/data-store-sqlite";
-import { NodeSqliteDriver } from "@peerkit/data-store-sqlite/node";
 
 export function addNodeCommand(program: Command): void {
   program
@@ -135,6 +133,7 @@ export function addNodeCommand(program: Command): void {
           process.env["PEERKIT_DATA"] ??
           join(defaultDataDir(), "peerkit", "data.sqlite");
         mkdirSync(dirname(dataPath), { recursive: true });
+        const { SqliteBlobStore, NodeSqliteDriver } = await loadSqliteAdapter();
         const blobStore = new SqliteBlobStore(new NodeSqliteDriver(dataPath));
         const dataSync = new AuthoredDataSync(
           blobStore,
@@ -233,3 +232,28 @@ const defaultDataDir = (): string => {
   }
   return process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
 };
+
+/**
+ * Load the SQLite store and its Node.js driver on demand.
+ *
+ * Both entry points pull in `node:sqlite`, which is unavailable before Node.js
+ * 22.13. Importing them lazily keeps the rest of the CLI — the relay command in
+ * particular — runnable on older runtimes instead of crashing at module load.
+ */
+async function loadSqliteAdapter(): Promise<{
+  SqliteBlobStore: typeof import("@peerkit/data-store-sqlite").SqliteBlobStore;
+  NodeSqliteDriver: typeof import("@peerkit/data-store-sqlite/node").NodeSqliteDriver;
+}> {
+  try {
+    const [{ SqliteBlobStore }, { NodeSqliteDriver }] = await Promise.all([
+      import("@peerkit/data-store-sqlite"),
+      import("@peerkit/data-store-sqlite/node"),
+    ]);
+    return { SqliteBlobStore, NodeSqliteDriver };
+  } catch (error) {
+    console.error(
+      `Persisting authored data requires Node.js >= 22.13 (node:sqlite), but the SQLite adapter could not be loaded: ${error}`,
+    );
+    process.exit(1);
+  }
+}
