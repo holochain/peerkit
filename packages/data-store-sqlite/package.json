@@ -41,7 +41,7 @@
     "test": "vitest --run"
   },
   "dependencies": {
-    "@noble/hashes": "^2.4.0",
+    "@noble/hashes": "^2.5.1",
     "@peerkit/api": "^0.1.0-alpha.16",
     "@peerkit/data-store": "^0.1.0-alpha.16"
   }

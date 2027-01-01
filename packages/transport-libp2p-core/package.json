@@ -41,13 +41,13 @@
     "@peerkit/api": "^0.1.0-alpha.16"
   },
   "peerDependencies": {
-    "@libp2p/interface": "^3.4.0",
-    "@libp2p/peer-id": "^6.0.19",
-    "libp2p": "^3.5.4"
+    "@libp2p/interface": "^3.5.0",
+    "@libp2p/peer-id": "^6.0.20",
+    "libp2p": "^3.6.2"
   },
   "devDependencies": {
-    "@libp2p/interface": "^3.4.0",
-    "@libp2p/peer-id": "^6.0.19",
-    "libp2p": "^3.5.4"
+    "@libp2p/interface": "^3.5.0",
+    "@libp2p/peer-id": "^6.0.20",
+    "libp2p": "^3.6.2"
   }
 }
